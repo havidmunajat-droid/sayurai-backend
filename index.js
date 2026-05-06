@@ -109,11 +109,20 @@ app.post('/auth/login', async (req, res) => {
 // GET /users
 app.get('/users', async (req, res) => {
   const { data, error } = await supabase.from('users')
-    .select('id, nama, no_wa, email, tipe, poin_loyalitas, created_at')
+    .select('id, nama, no_wa, email, tipe, poin_loyalitas, created_at, last_login')
     .order('created_at', { ascending: false })
     .limit(100);
   if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
+
+  // Hitung jumlah order per user
+  const usersWithOrders = await Promise.all(data.map(async (user) => {
+    const { count } = await supabase.from('orders')
+      .select('*', { count: 'exact', head: true })
+      .eq('user_id', user.id);
+    return { ...user, total_orders: count || 0 };
+  }));
+
+  res.json(usersWithOrders);
 });
 
 const PORT = process.env.PORT || 3000;
