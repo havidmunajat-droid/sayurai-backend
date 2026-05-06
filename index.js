@@ -68,6 +68,54 @@ app.get('/orders', async (req, res) => {
   res.json(data);
 });
 
+const bcrypt = require('bcryptjs');
+
+// POST /auth/register
+app.post('/auth/register', async (req, res) => {
+  const { nama, no_wa, pin } = req.body;
+  if (!nama || !no_wa || !pin) return res.status(400).json({ error: 'Nama, nomor WA, dan PIN wajib diisi' });
+  if (pin.length !== 6) return res.status(400).json({ error: 'PIN harus 6 angka' });
+
+  const { data: existing } = await supabase.from('users').select('id').eq('no_wa', no_wa).single();
+  if (existing) return res.status(400).json({ error: 'Nomor WA sudah terdaftar' });
+
+  const pin_hash = await bcrypt.hash(pin, 10);
+  const { data, error } = await supabase.from('users')
+    .insert({ nama, no_wa, pin_hash, tipe: 'konsumen', preferensi_masakan: [], poin_loyalitas: 0 })
+    .select().single();
+
+  if (error) return res.status(500).json({ error: error.message });
+  const { pin_hash: _, ...user } = data;
+  res.json({ success: true, user });
+});
+
+// POST /auth/login
+app.post('/auth/login', async (req, res) => {
+  const { no_wa, pin } = req.body;
+  if (!no_wa || !pin) return res.status(400).json({ error: 'Nomor WA dan PIN wajib diisi' });
+
+  const { data: user, error } = await supabase.from('users').select('*').eq('no_wa', no_wa).single();
+  if (error || !user) return res.status(400).json({ error: 'Nomor WA tidak ditemukan' });
+  if (!user.pin_hash) return res.status(400).json({ error: 'Akun belum punya PIN. Silakan daftar ulang.' });
+
+  const valid = await bcrypt.compare(pin, user.pin_hash);
+  if (!valid) return res.status(400).json({ error: 'PIN salah' });
+
+  await supabase.from('users').update({ last_login: new Date() }).eq('id', user.id);
+  const { pin_hash: _, ...safeUser } = user;
+  res.json({ success: true, user: safeUser });
+});
+
+// GET /users
+app.get('/users', async (req, res) => {
+  const { data, error } = await supabase.from('users')
+    .select('id, nama, no_wa, email, tipe, poin_loyalitas, created_at')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) return res.status(500).json({ error: error.message });
+  res.json(data);
+});
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Sayur.AI Backend jalan di port ${PORT}`);
